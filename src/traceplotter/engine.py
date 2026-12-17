@@ -262,6 +262,11 @@ class SampleStore:
                 return False, None
             return True, points[-1].latency_ms
 
+    def endpoint_sample_count(self, target: str) -> int:
+        """Number of destination timeline samples recorded for ``target``."""
+        with self._lock:
+            return len(self._timeline.get(target) or [])
+
     def reset(self, target: str | None = None) -> None:
         with self._lock:
             if target is None:

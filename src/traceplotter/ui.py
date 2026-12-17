@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -76,6 +77,13 @@ from .engine import (
 from .banner import DualBanner, PaneShell, ToolbarChip, default_panes_path
 from .hostnames import HostnameBook
 from .scans import ScanLibrary, probe_results_from_saved
+from .securecrt import (
+    TAB_NAME_BOTH,
+    TAB_NAME_HOST,
+    TAB_NAME_HOSTNAME,
+    is_securecrt_host,
+    open_securecrt_ssh,
+)
 from . import app_version
 from .notifications import (
     AUDIO_INDICATOR,
@@ -1218,6 +1226,46 @@ class OptionsDialog(QDialog):
         self.audio_enabled.toggled.connect(self._audio_controls_enabled)
         self._audio_controls_enabled(self.audio_enabled.isChecked())
 
+        self.securecrt_path = QLineEdit(prefs.securecrt_path)
+        self.securecrt_path.setPlaceholderText("/Applications/SecureCRT.app")
+        self.securecrt_path.setToolTip(
+            "Path to SecureCRT.app or the SecureCRT binary inside Contents/MacOS."
+        )
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse_securecrt)
+        path_row = QWidget()
+        path_layout = QHBoxLayout(path_row)
+        path_layout.setContentsMargins(0, 0, 0, 0)
+        path_layout.addWidget(self.securecrt_path, 1)
+        path_layout.addWidget(browse)
+        self.securecrt_new_tab = QCheckBox("Open in a new tab")
+        self.securecrt_new_tab.setChecked(prefs.securecrt_new_tab)
+        self.securecrt_new_tab.setToolTip("Pass /T so each host opens as a tab in the existing window when possible.")
+        self.securecrt_username = QLineEdit(prefs.securecrt_username)
+        self.securecrt_username.setPlaceholderText("optional (SecureCRT /L)")
+        self.securecrt_port = QSpinBox()
+        self.securecrt_port.setRange(1, 65535)
+        self.securecrt_port.setValue(prefs.securecrt_port)
+        self.securecrt_tab_name = QComboBox()
+        self.securecrt_tab_name.addItem("Host / IP", TAB_NAME_HOST)
+        self.securecrt_tab_name.addItem("Hostname (when known)", TAB_NAME_HOSTNAME)
+        self.securecrt_tab_name.addItem("Host (hostname)", TAB_NAME_BOTH)
+        tab_index = self.securecrt_tab_name.findData(prefs.securecrt_tab_name_mode)
+        self.securecrt_tab_name.setCurrentIndex(max(0, tab_index))
+        self.securecrt_accept_keys = QCheckBox("Accept host keys automatically")
+        self.securecrt_accept_keys.setChecked(prefs.securecrt_accept_host_keys)
+        self.securecrt_accept_keys.setToolTip("Pass /ACCEPTHOSTKEYS for ad-hoc SSH2 sessions.")
+        crt_form = QFormLayout()
+        crt_form.addRow("Executable", path_row)
+        crt_form.addRow(self.securecrt_new_tab)
+        crt_form.addRow("Username", self.securecrt_username)
+        crt_form.addRow("Port", self.securecrt_port)
+        crt_form.addRow("New session tab name", self.securecrt_tab_name)
+        crt_form.addRow(self.securecrt_accept_keys)
+        crt_box = QGroupBox("SecureCRT")
+        crt_box.setToolTip("Right-click a responding hop IP or host to open an SSH2 session.")
+        crt_box.setLayout(crt_form)
+
         reset_toolbar = QPushButton("Reset toolbar layout")
         reset_toolbar.clicked.connect(self._reset_toolbar)
         about_button = QPushButton("About…")
@@ -1238,13 +1286,14 @@ class OptionsDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(band_box)
         layout.addWidget(audio_box)
+        layout.addWidget(crt_box)
         layout.addLayout(extras)
         layout.addStretch()
         layout.addWidget(buttons)
 
         self.light.toggled.connect(self._preview_theme)
         self.dark.toggled.connect(self._preview_theme)
-        self.resize(520, 620)
+        self.resize(560, 760)
 
     def _sound_combo(self, selected: str) -> QComboBox:
         combo = QComboBox()
@@ -1342,6 +1391,21 @@ class OptionsDialog(QDialog):
         prefs.audio_file_warning = str(self.sound_warning.currentData() or prefs.audio_file_warning)
         prefs.audio_file_critical = str(self.sound_critical.currentData() or prefs.audio_file_critical)
         prefs.audio_file_lost_packet = str(self.sound_lost.currentData() or prefs.audio_file_lost_packet)
+        prefs.securecrt_path = self.securecrt_path.text().strip() or prefs.securecrt_path
+        prefs.securecrt_new_tab = self.securecrt_new_tab.isChecked()
+        prefs.securecrt_username = self.securecrt_username.text().strip()
+        prefs.securecrt_port = int(self.securecrt_port.value())
+        prefs.securecrt_tab_name_mode = str(
+            self.securecrt_tab_name.currentData() or prefs.securecrt_tab_name_mode
+        )
+        prefs.securecrt_accept_host_keys = self.securecrt_accept_keys.isChecked()
+
+    def _browse_securecrt(self) -> None:
+        start = self.securecrt_path.text().strip() or "/Applications"
+        # .app bundles are directories on macOS; users can still paste a binary path.
+        chosen = QFileDialog.getExistingDirectory(self, "Select SecureCRT.app", start)
+        if chosen:
+            self.securecrt_path.setText(chosen)
 
     def _preview_theme(self, checked: bool) -> None:
         if checked:
@@ -2295,6 +2359,17 @@ class MainWindow(QMainWindow):
             clear_action = QAction("Clear manual hostname", self)
             clear_action.triggered.connect(lambda: self._clear_hostname_for_row(hop, ip))
             menu.addAction(clear_action)
+        if is_securecrt_host(ip):
+            menu.addSeparator()
+            hostname_item = self.table.item(item.row(), 3)
+            hostname = hostname_item.text().strip() if hostname_item is not None else ""
+            crt_action = QAction(f"Open {ip} in SecureCRT", self)
+            crt_action.triggered.connect(
+                lambda _checked=False, host=ip, label=hostname: self._open_in_securecrt(
+                    host, hostname=label
+                )
+            )
+            menu.addAction(crt_action)
         menu.exec(self.table.viewport().mapToGlobal(pos))
 
     def _prompt_hostname(self, ip: str) -> str | None:
@@ -2361,6 +2436,20 @@ class MainWindow(QMainWindow):
                 clear_action = QAction("Clear manual hostname", self)
                 clear_action.triggered.connect(lambda: self._clear_hostname_for_target(target))
                 menu.addAction(clear_action)
+            ssh_host = self._ssh_address_for_target(target)
+            if is_securecrt_host(ssh_host):
+                label = ""
+                if self._looks_like_ipv4(target):
+                    label = self.hostnames.get(target) or ""
+                elif target != ssh_host:
+                    label = target
+                crt_action = QAction(f"Open {ssh_host} in SecureCRT", self)
+                crt_action.triggered.connect(
+                    lambda _checked=False, host=ssh_host, name=label: self._open_in_securecrt(
+                        host, hostname=name
+                    )
+                )
+                menu.addAction(crt_action)
             menu.addSeparator()
         if targets:
             armed = [t for t in targets if self.target_audio_armed(t)]
@@ -2386,6 +2475,25 @@ class MainWindow(QMainWindow):
         sort_menu.addAction(self.sort_by_hostname_action)
         sort_menu.addAction(self.sort_manual_action)
         menu.exec(self.targets.viewport().mapToGlobal(pos))
+
+    def _ssh_address_for_target(self, target: str) -> str:
+        if self._looks_like_ipv4(target):
+            return target
+        tracer = self.tracers.get(target)
+        if tracer is not None and tracer.target_ip:
+            return tracer.target_ip
+        return resolve_ipv4(target) or ""
+
+    def _open_in_securecrt(self, host: str, *, hostname: str = "") -> None:
+        error = open_securecrt_ssh(
+            host,
+            options=self.prefs.securecrt_options(),
+            hostname=hostname,
+        )
+        if error:
+            QMessageBox.warning(self, "SecureCRT", error)
+            return
+        self.statusBar().showMessage(f"Opening {host} in SecureCRT.")
 
     def _set_hostname_for_target(self, target: str) -> None:
         name = self._prompt_hostname(target)
@@ -2439,6 +2547,7 @@ class MainWindow(QMainWindow):
             latency_ms,
             self.prefs.notification_settings(),
             has_sample=has_sample,
+            sample_count=self.store.endpoint_sample_count(target),
         )
 
     def _paint_target_statuses(self) -> None:

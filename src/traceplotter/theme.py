@@ -226,6 +226,13 @@ class Preferences:
     audio_file_lost_packet: str = "buzzer.mp3"
     # None = all targets; [] = none; otherwise only listed keys.
     audio_alert_targets: list[str] | None = None
+    # SecureCRT ad-hoc SSH launch
+    securecrt_path: str = "/Applications/SecureCRT.app"
+    securecrt_new_tab: bool = True
+    securecrt_username: str = ""
+    securecrt_port: int = 22
+    securecrt_tab_name_mode: str = "host"  # host | hostname | both
+    securecrt_accept_host_keys: bool = False
 
     @classmethod
     def load(cls, path: Path | None = None) -> Preferences:
@@ -264,6 +271,15 @@ class Preferences:
             ]
         else:
             audio_targets = None
+        tab_mode = str(data.get("securecrt_tab_name_mode") or defaults.securecrt_tab_name_mode)
+        if tab_mode not in ("host", "hostname", "both"):
+            tab_mode = defaults.securecrt_tab_name_mode
+        try:
+            crt_port = int(data.get("securecrt_port", defaults.securecrt_port))
+        except (TypeError, ValueError):
+            crt_port = defaults.securecrt_port
+        if crt_port < 1 or crt_port > 65535:
+            crt_port = defaults.securecrt_port
         return cls(
             theme=theme,
             hide_unresponsive=bool(data.get("hide_unresponsive", False)),
@@ -288,6 +304,12 @@ class Preferences:
                 data.get("audio_file_lost_packet") or defaults.audio_file_lost_packet
             ),
             audio_alert_targets=audio_targets,
+            securecrt_path=str(data.get("securecrt_path") or defaults.securecrt_path),
+            securecrt_new_tab=bool(data.get("securecrt_new_tab", True)),
+            securecrt_username=str(data.get("securecrt_username") or ""),
+            securecrt_port=crt_port,
+            securecrt_tab_name_mode=tab_mode,
+            securecrt_accept_host_keys=bool(data.get("securecrt_accept_host_keys", False)),
         )
 
     def save(self, path: Path | None = None) -> None:
@@ -320,6 +342,12 @@ class Preferences:
                     "audio_alert_targets": (
                         None if targets is None else sorted(targets)
                     ),
+                    "securecrt_path": self.securecrt_path,
+                    "securecrt_new_tab": self.securecrt_new_tab,
+                    "securecrt_username": self.securecrt_username,
+                    "securecrt_port": self.securecrt_port,
+                    "securecrt_tab_name_mode": self.securecrt_tab_name_mode,
+                    "securecrt_accept_host_keys": self.securecrt_accept_host_keys,
                 },
                 indent=2,
             )
@@ -344,5 +372,18 @@ class Preferences:
             sound_lost_packet=self.audio_file_lost_packet,
             armed_targets=None if targets is None else set(targets),
         )
+
+    def securecrt_options(self):
+        from .securecrt import SecureCRTLaunchOptions
+
+        return SecureCRTLaunchOptions(
+            path=self.securecrt_path,
+            new_tab=self.securecrt_new_tab,
+            username=self.securecrt_username,
+            port=self.securecrt_port,
+            tab_name_mode=self.securecrt_tab_name_mode,
+            accept_host_keys=self.securecrt_accept_host_keys,
+        ).normalized()
+
 
 

@@ -44,6 +44,10 @@ EVENT_LOST = "lost_packet"
 # Prefer the plain speaker over the multi-wave "sound" glyph.
 AUDIO_INDICATOR = "🔈"
 
+# Ignore alerts until this many destination samples exist for the target (avoids
+# startup chatter as hosts are first added / continuous scan begins).
+AUDIO_WARMUP_SAMPLES = 3
+
 
 def alert_audio_dir() -> Path:
     """Return the directory that holds bundled PingPlotter alert MP3s."""
@@ -159,11 +163,18 @@ class AlertPlayer:
         settings: NotificationSettings,
         *,
         has_sample: bool,
+        sample_count: int = 0,
+        min_samples: int = AUDIO_WARMUP_SAMPLES,
     ) -> str | None:
         """Evaluate endpoint latency and play when configured. Returns fired event or None."""
         if not settings.enabled or not has_sample or not settings.target_armed(target):
             return None
         event = event_for_latency(latency_ms)
+        if sample_count < max(1, min_samples):
+            # Warm up: learn the current band without playing (stops add/start chatter).
+            with self._lock:
+                self._last_event_by_target[target] = event
+            return None
         if not settings.event_enabled(event):
             # Still track band so re-enabling an event does not spam immediately.
             with self._lock:
@@ -175,7 +186,7 @@ class AlertPlayer:
         if settings.on_band_change_only and previous == event:
             return None
         if previous is None and settings.on_band_change_only and event == EVENT_GOOD:
-            # Healthy first sample establishes baseline without a chime.
+            # Healthy first post-warmup sample establishes baseline without a chime.
             # Warning / critical / lost still alert immediately (e.g. already-down host).
             return None
         self.play_event(event, settings, target=target)

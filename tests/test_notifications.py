@@ -57,13 +57,49 @@ def test_observe_latency_plays_on_band_change_only() -> None:
         return True
 
     player.play_event = fake_play  # type: ignore[method-assign]
-    assert player.observe_latency("1.1.1.1", 40.0, settings, has_sample=True) is None
+    assert (
+        player.observe_latency("1.1.1.1", 40.0, settings, has_sample=True, sample_count=3) is None
+    )
     assert played == []
-    assert player.observe_latency("1.1.1.1", 45.0, settings, has_sample=True) is None
-    assert player.observe_latency("1.1.1.1", 150.0, settings, has_sample=True) == EVENT_WARNING
+    assert (
+        player.observe_latency("1.1.1.1", 45.0, settings, has_sample=True, sample_count=4) is None
+    )
+    assert (
+        player.observe_latency("1.1.1.1", 150.0, settings, has_sample=True, sample_count=5)
+        == EVENT_WARNING
+    )
     assert played == [EVENT_WARNING]
-    assert player.observe_latency("1.1.1.1", None, settings, has_sample=True) == EVENT_LOST
+    assert (
+        player.observe_latency("1.1.1.1", None, settings, has_sample=True, sample_count=6)
+        == EVENT_LOST
+    )
     assert played == [EVENT_WARNING, EVENT_LOST]
+
+
+def test_observe_latency_waits_for_warmup_samples() -> None:
+    player = AlertPlayer()
+    played: list[str] = []
+    settings = NotificationSettings(enabled=True, on_band_change_only=True, armed_targets=None)
+
+    def fake_play(event: str, _settings: NotificationSettings, *, target: str | None = None) -> bool:
+        del target
+        played.append(event)
+        return True
+
+    player.play_event = fake_play  # type: ignore[method-assign]
+    # First two samples (and still-warming third-1) must stay silent even if lost.
+    assert player.observe_latency("10.0.0.1", None, settings, has_sample=True, sample_count=1) is None
+    assert player.observe_latency("10.0.0.1", None, settings, has_sample=True, sample_count=2) is None
+    assert played == []
+    # After warmup, same band stays silent under change-only mode.
+    assert player.observe_latency("10.0.0.1", None, settings, has_sample=True, sample_count=3) is None
+    assert played == []
+    # Band change after warmup plays.
+    assert (
+        player.observe_latency("10.0.0.1", 40.0, settings, has_sample=True, sample_count=4)
+        == EVENT_GOOD
+    )
+    assert played == [EVENT_GOOD]
 
 
 def test_observe_latency_requires_armed_target_when_selective() -> None:
@@ -77,12 +113,12 @@ def test_observe_latency_requires_armed_target_when_selective() -> None:
         return True
 
     player.play_event = fake_play  # type: ignore[method-assign]
-    player.observe_latency("8.8.8.8", 40.0, settings, has_sample=True)
-    player.observe_latency("8.8.8.8", 150.0, settings, has_sample=True)
+    player.observe_latency("8.8.8.8", 40.0, settings, has_sample=True, sample_count=5)
+    player.observe_latency("8.8.8.8", 150.0, settings, has_sample=True, sample_count=6)
     assert played == []
 
 
-def test_lost_packet_alerts_on_first_sample() -> None:
+def test_lost_packet_alerts_on_first_post_warmup_sample() -> None:
     player = AlertPlayer()
     played: list[str] = []
     settings = NotificationSettings(enabled=True, on_band_change_only=True, armed_targets=None)
@@ -93,7 +129,10 @@ def test_lost_packet_alerts_on_first_sample() -> None:
         return True
 
     player.play_event = fake_play  # type: ignore[method-assign]
-    assert player.observe_latency("1.1.1.1", None, settings, has_sample=True) == EVENT_LOST
+    assert (
+        player.observe_latency("1.1.1.1", None, settings, has_sample=True, sample_count=3)
+        == EVENT_LOST
+    )
     assert played == [EVENT_LOST]
 
 
@@ -160,8 +199,13 @@ def test_observe_latency_respects_per_event_toggles() -> None:
         return True
 
     player.play_event = fake_play  # type: ignore[method-assign]
-    player.observe_latency("1.1.1.1", 40.0, settings, has_sample=True)
-    assert player.observe_latency("1.1.1.1", 150.0, settings, has_sample=True) is None
+    player.observe_latency("1.1.1.1", 40.0, settings, has_sample=True, sample_count=3)
+    assert (
+        player.observe_latency("1.1.1.1", 150.0, settings, has_sample=True, sample_count=4) is None
+    )
     assert played == []
-    assert player.observe_latency("1.1.1.1", None, settings, has_sample=True) == EVENT_LOST
+    assert (
+        player.observe_latency("1.1.1.1", None, settings, has_sample=True, sample_count=5)
+        == EVENT_LOST
+    )
     assert played == [EVENT_LOST]

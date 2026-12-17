@@ -19,6 +19,12 @@ def test_theme_switch_and_prefs(tmp_path) -> None:
         audio_alert_targets=["1.1.1.1", "8.8.8.8"],
         band_green_max_ms=60,
         band_yellow_max_ms=120,
+        securecrt_path="/Applications/SecureCRT.app",
+        securecrt_new_tab=True,
+        securecrt_username="admin",
+        securecrt_port=2222,
+        securecrt_tab_name_mode="both",
+        securecrt_accept_host_keys=True,
     )
     prefs.save(path)
     loaded = Preferences.load(path)
@@ -35,6 +41,14 @@ def test_theme_switch_and_prefs(tmp_path) -> None:
     assert loaded.audio_alert_targets == ["1.1.1.1", "8.8.8.8"]
     assert loaded.band_green_max_ms == 60
     assert loaded.band_yellow_max_ms == 120
+    assert loaded.securecrt_username == "admin"
+    assert loaded.securecrt_port == 2222
+    assert loaded.securecrt_tab_name_mode == "both"
+    assert loaded.securecrt_accept_host_keys is True
+    crt = loaded.securecrt_options()
+    assert crt.username == "admin"
+    assert crt.port == 2222
+    assert crt.tab_name_mode == "both"
     settings = loaded.notification_settings()
     assert settings.armed_targets == {"1.1.1.1", "8.8.8.8"}
     assert settings.event_good is False
