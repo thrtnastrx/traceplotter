@@ -41,9 +41,16 @@ After a subnet scan, many hosts can be traced at once with shared hop and timeli
 - Multiple continuously sampled traceroute targets
 - Live hop table with sent, loss, and latency statistics
 - Rolling latency timeline (drag to scrub history; right-click to reset to live)
+- Configurable green / yellow / red latency bands (Options) shared by the time graph, hop colors, and alerts
 - Subnet IPv4 CIDR/range scan with optional TCP port probes (Angry IP–style lists) and open-ports column
 - Add scan responders, all hosts, or selected hosts into continuous traceroute
 - PingPlotter-style audio alerts (good / warning / critical / lost packet) using the same alert MP3s
+  - Per-event enable/disable and sound pickers in Options
+  - Trigger modes: every matching sample, or only when the latency band changes
+  - Arm all targets, clear all, or right-click (multi-select) to enable/disable per host
+  - Speaker icon next to a host only while its alert sound is playing
+  - Alerts wait until a target has three destination samples (avoids startup chatter)
+- Open a responding hop IP or host in SecureCRT (SSH2); Options → SecureCRT sets executable path, username, port, new-tab, tab name, and accept-host-keys
 - Saved traces with load / delete from the toolbar
 - Unprivileged `/sbin/ping` and `/usr/sbin/traceroute` on macOS (no `sudo` by default)
 - `/24` default scan safety cap; `/23` and `/22` require confirmation
